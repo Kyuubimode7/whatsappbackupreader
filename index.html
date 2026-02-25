@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>shreshta's chat viewer</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        /* WhatsApp Theme Styling */
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #efeae2;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .top-panel {
+            width: 100%;
+            max-width: 600px;
+            margin-bottom: 20px;
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        
+        .upload-instructions {
+            text-align: center;
+            font-size: 14px;
+            color: #54656f;
+            margin-bottom: -5px;
+        }
+
+        .controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .search-wrapper {
+            display: flex;
+            align-items: center;
+            flex-grow: 1;
+            border: 1px solid #ccc;
+            border-radius: 20px;
+            padding: 4px 12px;
+            background: white;
+            transition: border-color 0.2s;
+        }
+
+        .search-wrapper:focus-within {
+            border-color: #25D366;
+        }
+
+        .search-wrapper input {
+            border: none;
+            outline: none;
+            flex-grow: 1;
+            padding: 6px 0;
+            font-size: 14px;
+            background: transparent;
+        }
+
+        .search-stats {
+            font-size: 12px;
+            color: #667781;
+            margin: 0 8px;
+            white-space: nowrap;
+        }
+
+        .search-nav {
+            background: none;
+            border: none;
+            cursor: pointer;
+            padding: 4px 8px;
+            color: #54656f;
+            font-size: 16px;
+            font-weight: bold;
+            border-radius: 4px;
+        }
+
+        .search-nav:hover:not(:disabled) {
+            background-color: #f0f2f5;
+        }
+
+        .search-nav:disabled {
+            color: #ccc;
+            cursor: default;
+        }
+
+        .chat-wrapper {
+            width: 100%;
+            max-width: 600px;
+            height: 75vh;
+            position: relative;
+        }
+
+        .chat-container {
+            width: 100%;
+            height: 100%;
+            background-color: #efeae2;
+            background-image: url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png');
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            overflow-y: auto;
+            padding: 20px;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            scroll-behavior: smooth;
+        }
+
+        /* Floating Date Badge Styling */
+        .floating-date {
+            position: absolute;
+            top: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: #ffffff;
+            color: #54656f;
+            font-size: 12.5px;
+            padding: 5px 12px;
+            border-radius: 10px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            
+            /* Ensures it renders below the chat bubbles */
+            z-index: 1; 
+            pointer-events: none; 
+        }
+
+        .floating-date.visible {
+            opacity: 1;
+        }
+
+        .date-breaker {
+            align-self: center;
+            background-color: #ffffff;
+            color: #54656f;
+            font-size: 12.5px;
+            padding: 5px 12px;
+            border-radius: 10px;
+            margin: 10px 0;
+            box-shadow: 0 1px 1px rgba(0,0,0,0.05);
+            text-align: center;
+            z-index: 2; /* Sits above the floating date */
+            position: relative;
+        }
+
+        .message {
+            max-width: 65%;
+            padding: 6px 10px 8px 10px;
+            border-radius: 7.5px;
+            position: relative;
+            font-size: 14px;
+            line-height: 1.4;
+            word-wrap: break-word;
+            box-shadow: 0 1px 1px rgba(0,0,0,0.1);
+            display: flex;
+            flex-direction: column;
+            z-index: 2; /* Sits above the floating date */
+        }
+
+        .message-content {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .message-footer {
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
+            margin-top: 6px;
+            gap: 4px;
+        }
+
+        .timestamp {
+            font-size: 11px;
+            color: #667781;
+        }
+
+        .ticks {
+            margin-left: 2px;
+        }
+
+        mark {
+            background-color: #ffea00;
+            color: black;
+            border-radius: 2px;
+            padding: 0 2px;
+        }
+
+        mark.active {
+            background-color: #ff9800;
+            color: white;
+        }
+
+        .sender {
+            background-color: #dcf8c6;
+            align-self: flex-end;
+            border-top-right-radius: 0;
+        }
+
+        .receiver {
+            background-color: #ffffff;
+            align-self: flex-start;
+            border-top-left-radius: 0;
+        }
+
+        .loading {
+            display: none;
+            color: #555;
+            font-size: 14px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="top-panel">
+        <div class="upload-instructions" id="uploadInstructions">
+            Please upload your WhatsApp <strong>.zip</strong> export below.
+        </div>
+        <div class="controls">
+            <input type="file" id="chatUpload" accept=".zip">
+            
+            <div class="search-wrapper">
+                <input type="text" id="searchInput" placeholder="Search chat..." disabled>
+                <span class="search-stats" id="searchStats">0/0</span>
+                <button class="search-nav" id="prevBtn" disabled>↑</button>
+                <button class="search-nav" id="nextBtn" disabled>↓</button>
+            </div>
+        </div>
+        <div class="loading" id="loadingIndicator">Unzipping and processing chat history...</div>
+    </div>
+
+    <div class="chat-wrapper">
+        <div class="chat-container" id="chatBox"></div>
+        <div class="floating-date" id="floatingDate"></div>
+    </div>
+
+    <script>
+        const blueTicksSVG = `
+        <svg viewBox="0 0 16 15" width="16" height="15" class="ticks">
+            <path fill="#53bdeb" d="M15.01 3.316l-.478-.372a.365.365 0 0 0-.51.063L8.666 9.879a.32.32 0 0 1-.484.033l-.358-.325a.32.32 0 0 0-.484.032l-.378.483a.418.418 0 0 0 .036.541l1.32 1.266c.143.14.361.125.484-.033l6.272-8.048a.366.366 0 0 0-.064-.512zm-4.1 0l-.478-.372a.365.365 0 0 0-.51.063L4.566 9.879a.32.32 0 0 1-.484.033L1.891 7.769a.366.366 0 0 0-.515.006l-.423.433a.364.364 0 0 0 .006.514l3.258 3.185c.143.14.361.125.484-.033l6.272-8.048a.365.365 0 0 0-.063-.51z"></path>
+        </svg>`;
+
+        let modifiedMessages = [];
+        let currentMatches = [];
+        let currentMatchIndex = -1;
+        let searchTimeout = null;
+        let dateTrackerInterval = null;
+
+        function formatFullDate(dateStr) {
+            const parts = dateStr.split('/');
+            if (parts.length !== 3) return dateStr;
+            const day = parts[0];
+            const monthIndex = parseInt(parts[1], 10) - 1;
+            let year = parts[2];
+            if (year.length === 2) year = "20" + year; 
+            const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+            return `${day} ${months[monthIndex]} ${year}`;
+        }
+
+        // --- ZIP HANDLING LOGIC --- //
+        document.getElementById('chatUpload').addEventListener('change', async function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            document.getElementById('uploadInstructions').style.display = 'none';
+            document.getElementById('loadingIndicator').style.display = 'block';
+            document.getElementById('chatBox').innerHTML = '';
+            document.getElementById('searchInput').disabled = true;
+            document.getElementById('floatingDate').classList.remove('visible');
+            if (dateTrackerInterval) clearInterval(dateTrackerInterval);
+
+            try {
+                let zip = new JSZip();
+                let zipContent = await zip.loadAsync(file);
+                
+                let chatTextFile = null;
+                
+                zipContent.forEach(function (relativePath, zipEntry) {
+                    if (zipEntry.name.endsWith('.txt')) {
+                        chatTextFile = zipEntry;
+                    }
+                });
+
+                if (!chatTextFile) {
+                    alert("Could not find a .txt file inside the zip archive.");
+                    document.getElementById('loadingIndicator').style.display = 'none';
+                    return;
+                }
+
+                const text = await chatTextFile.async("string");
+                
+                zip = null;
+                zipContent = null;
+                chatTextFile = null;
+                
+                setTimeout(() => {
+                    parseAndRenderChat(text);
+                    document.getElementById('loadingIndicator').style.display = 'none';
+                    document.getElementById('searchInput').disabled = false;
+                }, 100);
+
+            } catch (err) {
+                console.error(err);
+                alert("Error reading the zip file. Make sure it is a valid WhatsApp export.");
+                document.getElementById('loadingIndicator').style.display = 'none';
+            }
+        });
+
+        function parseAndRenderChat(text) {
+            const lines = text.split('\n');
+            const chatBox = document.getElementById('chatBox');
+            const regex = /^(\d{1,2}\/\d{1,2}\/\d{2,4}),\s(.{4,8})\s-\s(.*?):\s(.*)$/;
+
+            const messages = [];
+            const users = new Set();
+            let currentMessage = null;
+
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i];
+                const match = line.match(regex);
+
+                if (match) {
+                    if (currentMessage) messages.push(currentMessage);
+                    
+                    const name = match[3].trim();
+                    users.add(name);
+                    
+                    currentMessage = {
+                        date: match[1],
+                        time: match[2],
+                        name: name,
+                        text: match[4]
+                    };
+                } else if (currentMessage && line.trim() !== '') {
+                    currentMessage.text += '<br>' + line;
+                }
+            }
+            if (currentMessage) messages.push(currentMessage);
+
+            let senderName = '';
+            Array.from(users).forEach(user => {
+                if (user.toLowerCase().includes('shresh')) {
+                    senderName = user;
+                }
+            });
+
+            const fragment = document.createDocumentFragment();
+            let lastDate = '';
+
+            messages.forEach(msg => {
+                const fullDate = formatFullDate(msg.date);
+
+                if (msg.date !== lastDate) {
+                    const dateDiv = document.createElement('div');
+                    dateDiv.className = 'date-breaker';
+                    dateDiv.innerText = msg.date;
+                    dateDiv.dataset.fullDate = fullDate;
+                    fragment.appendChild(dateDiv);
+                    lastDate = msg.date;
+                }
+
+                const msgDiv = document.createElement('div');
+                const isSender = msg.name === senderName;
+                
+                msgDiv.className = `message ${isSender ? 'sender' : 'receiver'}`;
+                msgDiv._originalText = msg.text; 
+                msgDiv.dataset.fullDate = fullDate;
+
+                msgDiv.innerHTML = `
+                    <div class="message-content">
+                        <div class="text">${msg.text}</div>
+                        <div class="message-footer">
+                            <span class="timestamp">${msg.time}</span>
+                            ${isSender ? blueTicksSVG : ''}
+                        </div>
+                    </div>
+                `;
+                fragment.appendChild(msgDiv);
+            });
+
+            chatBox.appendChild(fragment);
+
+            // Start the strict 500ms loop to update the date badge
+            startDateTracker();
+        }
+
+        // --- BULLETPROOF BINARY SEARCH DATE TRACKER --- //
+        function getTopVisibleDate() {
+            const chatBox = document.getElementById('chatBox');
+            const children = chatBox.children;
+            if (children.length === 0) return null;
+
+            let low = 0;
+            let high = children.length - 1;
+            let targetDate = children[0].dataset.fullDate;
+            
+            // Look for whatever message is crossing the ~50px mark near the top of the box
+            const targetScroll = chatBox.scrollTop + 50; 
+
+            // Fast Binary Search to instantly find the message
+            while (low <= high) {
+                let mid = Math.floor((low + high) / 2);
+                let child = children[mid];
+                
+                if (child.offsetTop <= targetScroll) {
+                    if (child.dataset.fullDate) {
+                        targetDate = child.dataset.fullDate;
+                    }
+                    low = mid + 1; // It's above our scroll mark, keep checking further down
+                } else {
+                    high = mid - 1; // It's below our scroll mark, check further up
+                }
+            }
+            return targetDate;
+        }
+
+        function updateFloatingDateUI() {
+            const floatingDate = document.getElementById('floatingDate');
+            const newDate = getTopVisibleDate();
+            
+            if (newDate) {
+                floatingDate.innerText = newDate;
+                floatingDate.classList.add('visible');
+            }
+        }
+
+        function startDateTracker() {
+            if (dateTrackerInterval) clearInterval(dateTrackerInterval);
+            
+            // Instantly show the date on load
+            updateFloatingDateUI();
+
+            // Strictly update every 500ms in the background
+            dateTrackerInterval = setInterval(updateFloatingDateUI, 500);
+        }
+
+        // --- SEARCH LOGIC --- //
+        document.getElementById('searchInput').addEventListener('input', function(e) {
+            clearTimeout(searchTimeout);
+            searchTimeout = setTimeout(() => executeSearch(e.target.value), 300);
+        });
+
+        function escapeRegExp(string) {
+            return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+
+        function executeSearch(searchTerm) {
+            const chatBox = document.getElementById('chatBox');
+            
+            modifiedMessages.forEach(item => {
+                item.textNode.innerHTML = item.originalHTML;
+            });
+            modifiedMessages = [];
+            currentMatches = [];
+            currentMatchIndex = -1;
+
+            if (!searchTerm.trim()) {
+                updateSearchUI();
+                return;
+            }
+
+            const regex = new RegExp(`(${escapeRegExp(searchTerm)})`, 'gi');
+            const messageNodes = chatBox.querySelectorAll('.message');
+
+            messageNodes.forEach(msgNode => {
+                const textNode = msgNode.querySelector('.text');
+                const rawText = msgNode._originalText;
+
+                if (rawText && rawText.toLowerCase().includes(searchTerm.toLowerCase())) {
+                    const parts = rawText.split(/(<br>)/i);
+                    const highlightedHtml = parts.map(part => {
+                        if (part.toLowerCase() === '<br>') return part;
+                        return part.replace(regex, '<mark>$1</mark>');
+                    }).join('');
+
+                    textNode.innerHTML = highlightedHtml;
+                    modifiedMessages.push({
+                        textNode: textNode,
+                        originalHTML: rawText
+                    });
+                }
+            });
+
+            currentMatches = Array.from(chatBox.querySelectorAll('mark'));
+            if (currentMatches.length > 0) {
+                jumpToMatch(0);
+            }
+            updateSearchUI();
+        }
+
+        function jumpToMatch(index) {
+            if (currentMatches.length === 0) return;
+
+            if (currentMatchIndex >= 0 && currentMatches[currentMatchIndex]) {
+                currentMatches[currentMatchIndex].classList.remove('active');
+            }
+
+            currentMatchIndex = index;
+            const target = currentMatches[currentMatchIndex];
+            
+            target.classList.add('active');
+            target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            
+            // Force an instant date update when jumping to a search result
+            setTimeout(updateFloatingDateUI, 50);
+            
+            updateSearchUI();
+        }
+
+        function updateSearchUI() {
+            const stats = document.getElementById('searchStats');
+            const prevBtn = document.getElementById('prevBtn');
+            const nextBtn = document.getElementById('nextBtn');
+
+            if (currentMatches.length === 0) {
+                stats.innerText = '0/0';
+                prevBtn.disabled = true;
+                nextBtn.disabled = true;
+            } else {
+                stats.innerText = `${currentMatchIndex + 1}/${currentMatches.length}`;
+                prevBtn.disabled = false;
+                nextBtn.disabled = false;
+            }
+        }
+
+        document.getElementById('prevBtn').addEventListener('click', () => {
+            if (currentMatches.length === 0) return;
+            let newIndex = currentMatchIndex - 1;
+            if (newIndex < 0) newIndex = currentMatches.length - 1; 
+            jumpToMatch(newIndex);
+        });
+
+        document.getElementById('nextBtn').addEventListener('click', () => {
+            if (currentMatches.length === 0) return;
+            let newIndex = currentMatchIndex + 1;
+            if (newIndex >= currentMatches.length) newIndex = 0; 
+            jumpToMatch(newIndex);
+        });
+
+        document.getElementById('searchInput').addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                document.getElementById('nextBtn').click();
+            }
+        });
+    </script>
+</body>
+</html>
